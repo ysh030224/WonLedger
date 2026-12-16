@@ -1,0 +1,39 @@
+# Android & Gradle build outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local environment & signing secrets (never commit)
+local.properties
+*.jks
+*.keystore
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# IDE & Editor files
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# AI assistant config, internal planning docs & unused design drafts
+AGENTS.md
+docs/superpowers/
+app/src/main/assets/toss_redesign.html
+
+# Presentation deck (excluded from GitHub repository)
+WonLedger_발표자료.pdf
+WonLedger_*.pdf

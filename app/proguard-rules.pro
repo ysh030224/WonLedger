@@ -1,0 +1,1 @@
+# PayCoach ProGuard rules

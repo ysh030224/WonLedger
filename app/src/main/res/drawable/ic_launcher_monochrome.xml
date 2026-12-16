@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Monochrome Adaptive Icon (Android 13+ Material You Themed Icon) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24.5,52.2 H83.5 C84.6,52.2 85.4,53.0 85.4,54.0 C85.4,55.0 84.6,55.8 83.5,55.8 H24.5 C23.4,55.8 22.6,55.0 22.6,54.0 C22.6,53.0 23.4,52.2 24.5,52.2 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M29.4,34.0 H34.8 C36.2,34.0 37.4,34.9 37.8,36.3 L43.4,58.0 L50.8,43.0 C51.5,41.6 52.7,40.8 54.0,40.8 C55.3,40.8 56.5,41.6 57.2,43.0 L64.6,58.0 L70.2,36.3 C70.6,34.9 71.8,34.0 73.2,34.0 H78.6 C80.6,34.0 82.1,36.0 81.5,38.0 L70.2,71.9 C69.8,73.3 68.6,74.2 67.2,74.2 H64.2 C62.7,74.2 61.4,73.3 60.8,71.8 L54.0,55.0 L47.2,71.8 C46.6,73.3 45.3,74.2 43.8,74.2 H40.8 C39.4,74.2 38.2,73.3 37.8,71.9 L26.5,38.0 C25.9,36.0 27.4,34.0 29.4,34.0 Z" />
+</vector>

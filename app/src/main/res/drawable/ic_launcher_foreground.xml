@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle Ground Shadow under Monogram -->
+    <path
+        android:fillColor="#40000000"
+        android:pathData="M34,76 C34,74.2 43,73 54,73 C65,73 74,74.2 74,76 C74,77.8 65,79 54,79 C43,79 34,77.8 34,76 Z" />
+
+    <!-- Won (₩) Subtle Horizontal Precision Ledger Bar (Behind Center Folds, Flanking Outer Arms) -->
+    <path android:pathData="M24.5,52.2 H83.5 C84.6,52.2 85.4,53.0 85.4,54.0 C85.4,55.0 84.6,55.8 83.5,55.8 H24.5 C23.4,55.8 22.6,55.0 22.6,54.0 C22.6,53.0 23.4,52.2 24.5,52.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="22.6"
+                android:startY="54"
+                android:endX="85.4"
+                android:endY="54"
+                android:type="linear">
+                <item android:color="#D9FFFFFF" android:offset="0.0" />
+                <item android:color="#8093B2FF" android:offset="0.5" />
+                <item android:color="#FF78A2FF" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Facet 2 (Back Left-Center Fold — Architectural Silver Depth) -->
+    <path android:pathData="M39.5,73.5 L50.8,43.2 C51.4,41.6 52.6,40.8 54.0,40.8 C55.4,40.8 56.6,41.6 57.2,43.2 L55.0,55.8 L46.2,73.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="42"
+                android:startY="74"
+                android:endX="56"
+                android:endY="42"
+                android:type="linear">
+                <item android:color="#8E9CB4" android:offset="0.0" />
+                <item android:color="#D3DCEB" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Facet 3 (Back Center-Right Fold — Deep Royal Navy Depth) -->
+    <path android:pathData="M50.8,43.2 C51.4,41.6 52.6,40.8 54.0,40.8 C55.4,40.8 56.6,41.6 57.2,43.2 L68.5,73.5 L61.6,73.5 L53.4,52.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="52"
+                android:startY="42"
+                android:endX="67"
+                android:endY="74"
+                android:type="linear">
+                <item android:color="#3B68F6" android:offset="0.0" />
+                <item android:color="#1E3EB8" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Facet 1 (Front Left Descending Pillar — Pure Crisp White) -->
+    <path android:pathData="M29.4,34.0 H34.8 C36.2,34.0 37.4,34.9 37.8,36.3 L46.6,70.2 C47.1,72.2 45.6,74.2 43.5,74.2 H40.8 C39.4,74.2 38.2,73.3 37.8,71.9 L26.5,38.0 C25.9,36.0 27.4,34.0 29.4,34.0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="31"
+                android:startY="34"
+                android:endX="43"
+                android:endY="74"
+                android:type="linear">
+                <item android:color="#FFFFFF" android:offset="0.0" />
+                <item android:color="#E3EAF8" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Facet 4 (Front Right Ascending Surge — Luminous Electric Royal Blue) -->
+    <path android:pathData="M73.2,34.0 H78.6 C80.6,34.0 82.1,36.0 81.5,38.0 L70.2,71.9 C69.8,73.3 68.6,74.2 67.2,74.2 H64.5 C62.4,74.2 60.9,72.2 61.4,70.2 L70.2,36.3 C70.6,34.9 71.8,34.0 73.2,34.0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="79"
+                android:startY="34"
+                android:endX="63"
+                android:endY="74"
+                android:type="linear">
+                <item android:color="#74A0FF" android:offset="0.0" />
+                <item android:color="#3260FF" android:offset="0.55" />
+                <item android:color="#2247D6" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>
