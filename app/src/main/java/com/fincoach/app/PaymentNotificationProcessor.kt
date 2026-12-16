@@ -179,10 +179,15 @@ class PaymentNotificationProcessor {
 
         private val AMOUNT_REGEX = Regex("""([1-9][0-9]{0,2}(?:,[0-9]{3})+|[1-9][0-9]{1,7})\s*원""")
         private val INSTALLMENT_REGEX = Regex("""(\d+)\s*개월""")
-        private val ACCOUNT_MASK_REGEX = Regex("""\b\d{3,6}-\*+(?:-[\d\*]*)?""")
+        private val ACCOUNT_MASK_REGEX = Regex("""(?<!\d)(?:\d{2,6}-)+\*+(?:-[\d\*]*)*-?|\*+(?:-[\d\*]+)+-?""")
         private val CORP_PREFIX_REGEX = Regex("""(?:\(주\)|㈜|\(유\)|\(사\))\s*""")
         private val PAY_SUFFIX_REGEX = Regex("""\((?:일시불|할부|체크|신용|해외|국내)\)""")
-        private val TRUNCATED_NUM_REGEX = Regex("""(?<=\s)\d{1,3},\d{1,2}(?=\s|$)""")
+        private val TRUNCATED_NUM_REGEX = Regex("""(?<=\s)(?:\d{1,3},\d{0,2}|\d{1,3}(?:,\d{3})*(?:\.{2,3}|…))(?=\s|$)""")
+        private val BANK_TX_JARGON_REGEX = Regex(
+            """(?:체크카드출금|신용카드출금|카드대금출금|카드출금|오픈뱅킹출금|오픈뱅킹입금|펌뱅킹출금|펌뱅킹입금|전자금융입금|전자금융출금|FBS출금|FBS입금|CMS출금|CMS입금|타행이체|타행입금|타행출금|당행이체|계좌이체|자동이체|스마트이체|간편이체|모바일입금|모바일출금|인터넷입금|인터넷출금|ATM입금|ATM출금|CD입금|CD출금|급여입금|예금입금|예금출금)""",
+            RegexOption.IGNORE_CASE
+        )
+        private val PAY_BRAND_PREFIX_REGEX = Regex("""(?<=^|\s)(?:신한|국민|KB|삼성|현대|롯데|하나|우리|농협|NH|기업|IBK|토스|카카오|네이버|당근)페이(?=\s|$)""", RegexOption.IGNORE_CASE)
     }
 
     private data class RecentRecord(
@@ -287,8 +292,9 @@ class PaymentNotificationProcessor {
             transferMerchantHint = if (matchedWallet != null) "$matchedWallet 충전" else "내 계좌 이동"
         } else if (isBankTransferLike && matchedWallet != null) {
             txType = "transfer"
-            isRecharge = true
-            transferMerchantHint = "$matchedWallet 충전"
+            val isFromWalletToBank = isIncomeWord && !combined.contains("출금")
+            isRecharge = !isFromWalletToBank
+            transferMerchantHint = if (isFromWalletToBank) "$matchedWallet → 내 계좌" else "$matchedWallet 충전"
         } else if (isBankTransferLike && matchedSecurities != null) {
             txType = "transfer"
             isRecharge = false
@@ -540,7 +546,12 @@ class PaymentNotificationProcessor {
         val skipTokens = setOf(
             "승인", "결제", "출금", "입금", "일시불", "할부", "잔액", "누적", "체크", "신용",
             "카드", "사용", "완료", "해외", "국내", "계좌", "송금", "이체",
-            "체크카드출금", "카드출금", "오픈뱅킹출금", "오픈뱅킹입금", "펌뱅킹출금", "펌뱅킹입금"
+            "체크카드출금", "신용카드출금", "카드대금출금", "카드출금",
+            "오픈뱅킹출금", "오픈뱅킹입금", "펌뱅킹출금", "펌뱅킹입금",
+            "전자금융입금", "전자금융출금", "FBS출금", "FBS입금", "CMS출금", "CMS입금",
+            "타행이체", "타행입금", "타행출금", "당행이체", "계좌이체", "자동이체",
+            "스마트이체", "간편이체", "모바일입금", "모바일출금", "인터넷입금", "인터넷출금",
+            "ATM입금", "ATM출금", "CD입금", "CD출금", "급여입금", "예금입금", "예금출금"
         )
 
         // 토스 등 "KB국민체크 | (주)발트페이먼츠(일시불)" 파이프 구분 형식 우선 추출
@@ -583,7 +594,7 @@ class PaymentNotificationProcessor {
     }
 
     private fun cleanMerchantSegment(raw: String): String {
-        return raw
+        val base = raw
             .replace(Regex("""\[[^]]*]"""), " ")
             .replace(ACCOUNT_MASK_REGEX, " ")
             .replace(Regex("""(?:누적|잔액|이용가능|한도)\s*[:：]?\s*[0-9,]+\s*원?"""), " ")
@@ -598,13 +609,23 @@ class PaymentNotificationProcessor {
             .replace(Regex("""\d{4}\*+\d*|\*+\d{3,4}"""), " ")
             .replace(Regex("""(?:체크|신용)?\s*\d{4}(?=\s|$)"""), " ")
             .replace(Regex("""[가-힣]\*[가-힣]?님?"""), " ")
-            .replace(Regex("""(?:체크카드출금|카드출금|오픈뱅킹출금|오픈뱅킹입금|펌뱅킹출금|펌뱅킹입금)"""), " ")
-            .replace(Regex("""(?:신한|국민|KB|삼성|현대|롯데|하나|우리|농협|NH|기업|IBK|토스|카카오|네이버|케이뱅크)(?:카드|체크|페이|뱅크|은행|캐피탈|저축은행)"""), " ")
+            .replace(BANK_TX_JARGON_REGEX, " ")
+            .replace(Regex("""(?:신한|국민|KB|삼성|현대|롯데|하나|우리|농협|NH|기업|IBK|토스|카카오|네이버|케이뱅크)(?:카드|체크|뱅크|은행|캐피탈|저축은행)"""), " ")
             .replace(Regex("""(?<=^|\s)(?:KB|NH|IBK|신한|국민|삼성|현대|롯데|하나|우리|농협|기업|토스)(?=\s|$)"""), " ")
             .replace(Regex("""(?<=^|\s)(?:승인|결제|출금|입금|사용|완료|일시불|할부|송금|이체)(?=\s|$)"""), " ")
             .replace(TRUNCATED_NUM_REGEX, " ")
+            .replace(Regex("""(네이버|카카오|토스|당근)페이충(?=\s|$)"""), "$1페이 충전")
             .replace(Regex("""\s+"""), " ")
             .trim(' ', '-', '/', ':', '|', '·')
+        val withoutPayPrefix = base
+            .replace(PAY_BRAND_PREFIX_REGEX, " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim(' ', '-', '/', ':', '|', '·')
+        return if (withoutPayPrefix.length >= 2 && !Regex("""^[\d\s,.\-:/()*]+$""").matches(withoutPayPrefix)) {
+            withoutPayPrefix
+        } else {
+            base
+        }
     }
 
     private fun isGenericMerchant(norm: String): Boolean {
