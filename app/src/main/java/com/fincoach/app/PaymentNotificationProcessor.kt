@@ -201,6 +201,12 @@ class PaymentNotificationProcessor {
             """(?:결제했어요|결제했습니다|결제되었어요|결제되었습니다|결제완료|사용했어요|사용했습니다|승인되었어요|승인되었습니다|출금되었어요|출금되었습니다|입금되었어요|입금되었습니다|이체했어요|이체되었어요|송금했어요|충전했어요|충전되었어요)[.!]*"""
         )
         private val BARE_COMMA_AMOUNT_REGEX = Regex("""(?<=\s)[1-9]\d{0,2}(?:,\d{3})+(?=\s|$)""")
+        private val DYNAMIC_PAY_WALLET_REGEX = Regex(
+            """([가-힣A-Za-z0-9]{1,10}(?:페이머니|월렛머니|페이|머니|월렛))(?!먼츠|먼트|퍼|스|지)"""
+        )
+        private val NON_WALLET_SUFFIXES = listOf(
+            "어머니", "할머니", "아주머니", "주머니", "하모니", "페이퍼", "페이먼츠", "페이먼트", "스페이스", "페이스"
+        )
     }
 
     private data class RecentRecord(
@@ -339,7 +345,7 @@ class PaymentNotificationProcessor {
 
         pruneExpired(now)
 
-        // 1) 이체 중복 차단 (90초 동일 금액 이체/충전 알림 1건만 유지)
+        // 1) 이체 중복 차단 + 선행 은행 출금(미등록 페이명) 90초 인플레이스 승격
         if (txType == "transfer") {
             val dupTransfer = recentRecords.any { rec ->
                 rec.type == "transfer" &&
@@ -348,8 +354,18 @@ class PaymentNotificationProcessor {
             }
             if (dupTransfer) return null
 
-            val eventId = nextEventId(now)
-            val notifId = nextNotifId()
+            val priorBankFunding = recentRecords.lastOrNull { rec ->
+                rec.isBankTransferLike &&
+                    !rec.upgradedToTransfer &&
+                    (rec.type == "expense" || rec.type == "income") &&
+                    rec.amount == amount &&
+                    abs(now - rec.timestamp) <= TRANSFER_DEDUP_WINDOW_MS
+            }
+            val eventId = priorBankFunding?.eventId ?: nextEventId(now)
+            val notifId = priorBankFunding?.notificationId ?: nextNotifId()
+            val replaceId = priorBankFunding?.eventId ?: ""
+            if (priorBankFunding != null) priorBankFunding.upgradedToTransfer = true
+
             val category = "계좌이동·충전"
             val (pushTitle, pushBody) = formatPushBanner(txType, merchant, amount, category, 0, isRecharge)
             recentRecords.add(
@@ -365,7 +381,8 @@ class PaymentNotificationProcessor {
                     isCheckCardWithdrawal = false,
                     isBankTransferLike = isBankTransferLike,
                     isAggregator = false,
-                    timestamp = now
+                    timestamp = now,
+                    upgradedToTransfer = priorBankFunding != null
                 )
             )
             return ProcessedEvent(
@@ -378,10 +395,20 @@ class PaymentNotificationProcessor {
                 installments = 0,
                 timestamp = now,
                 isRecharge = isRecharge,
-                replaceEventId = "",
+                replaceEventId = replaceId,
                 pushTitle = pushTitle,
                 pushBody = pushBody
             )
+        }
+
+        // 1-b) 선행 페이 충전(transfer) 직후 90초 내 미등록 상호의 은행 자금 출금(isBankTransferLike) 억제 (실제 가맹점 결제는 비간섭)
+        if (isBankTransferLike) {
+            val matchedPriorTransfer = recentRecords.any { rec ->
+                rec.type == "transfer" &&
+                    rec.amount == amount &&
+                    abs(now - rec.timestamp) <= TRANSFER_DEDUP_WINDOW_MS
+            }
+            if (matchedPriorTransfer) return null
         }
 
         // 2-a) 제네릭 선행 알림 → 실제 가맹점 후행 알림 인플레이스 보강 (예: 삼성월렛 "8,000원 결제했어요." → "다이소 신월우성상가점")
@@ -713,8 +740,25 @@ class PaymentNotificationProcessor {
             true
         }?.second
         if (bodyTarget != null) return bodyTarget
+        val dynamicBody = findDynamicPayWallet(body, ownPayAppWallet, isOutgoingP2P)
+        if (dynamicBody != null) return dynamicBody
         if (ownPayAppWallet == null) {
-            return PAY_WALLET_TARGETS.firstOrNull { (kw, _) -> title.contains(kw, ignoreCase = true) }?.second
+            val titleTarget = PAY_WALLET_TARGETS.firstOrNull { (kw, _) -> title.contains(kw, ignoreCase = true) }?.second
+            if (titleTarget != null) return titleTarget
+            return findDynamicPayWallet(title, null, isOutgoingP2P)
+        }
+        return null
+    }
+
+    private fun findDynamicPayWallet(text: String, ownPayAppWallet: String?, isOutgoingP2P: Boolean): String? {
+        for (match in DYNAMIC_PAY_WALLET_REGEX.findAll(text)) {
+            val cand = match.groupValues[1].trim()
+            if (cand.length < 3) continue
+            if (NON_WALLET_SUFFIXES.any { cand.endsWith(it, ignoreCase = true) }) continue
+            if (isOutgoingP2P && ownPayAppWallet != null && (cand.contains(ownPayAppWallet, ignoreCase = true) || ownPayAppWallet.contains(cand, ignoreCase = true))) {
+                continue
+            }
+            return cand
         }
         return null
     }
