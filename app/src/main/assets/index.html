@@ -2263,6 +2263,7 @@
           onboardedWonLedgerV3: state.onboarded,
           cleanedSampleV3: true,
           cleanedMerchantV1: true,
+          hasNotifPermission: state.hasNotifPermission,
           theme: state.theme,
           bgPreset: state.bgPreset,
           lightBgPreset: state.lightBgPreset,
@@ -2586,6 +2587,18 @@
     function cancelCountUp(el) { if (el && el._countUpRaf) { cancelAnimationFrame(el._countUpRaf); el._countUpRaf = null; } }
     function setM3Switch(btn, checked) { if (btn) btn.setAttribute('aria-checked', checked ? 'true' : 'false'); }
 
+    function syncObPermStatusPill() {
+      const pill = $('ob-perm-status-pill');
+      if (!pill) return;
+      const isNative = Boolean(window.AndroidBridge && window.AndroidBridge.isNotificationServiceEnabled);
+      const enabled = isNative
+        ? Boolean(state.hasNotifPermission)
+        : ($('toggle-perm-notif')?.getAttribute('aria-checked') === 'true');
+      pill.innerHTML = enabled
+        ? '<i data-lucide="check" class="w-4 h-4 shrink-0 ts-blue"></i><span>결제 알림 권한이 연결되어 있어요.</span>'
+        : '<i data-lucide="check" class="w-4 h-4 shrink-0 ts-blue"></i><span>위 버튼을 눌러 알림 접근 권한을 허용해 주세요.</span>';
+    }
+
     function renderOnboarding() {
       $('ob-step-badge').textContent = `${state.obStep + 1} / 3`;
       [0, 1, 2].forEach((i) => {
@@ -2601,11 +2614,7 @@
         const dot = $('ob-dot-' + i);
         if (dot) dot.style.backgroundColor = i <= state.obStep ? 'var(--ts-blue)' : 'var(--ts-divider)';
       });
-      if (state.obStep === 1 && $('ob-perm-status-pill')) {
-        $('ob-perm-status-pill').innerHTML = state.hasNotifPermission
-          ? '<i data-lucide="check" class="w-4 h-4 shrink-0 ts-blue"></i><span>결제 알림 권한이 연결되어 있어요.</span>'
-          : '<i data-lucide="check" class="w-4 h-4 shrink-0 ts-blue"></i><span>위 버튼을 눌러 알림 접근 권한을 허용해 주세요.</span>';
-      }
+      if (state.obStep === 1) syncObPermStatusPill();
       if (state.obStep === 2) {
         $('ob-budget-input').value = String(state.monthlyBudget);
         $('ob-budget-slider').value = Math.min(5000000, state.monthlyBudget);
@@ -2707,9 +2716,23 @@
     });
     $('btn-ob-native-perm').addEventListener('click', () => {
       if (window.AndroidBridge && window.AndroidBridge.openNotificationSettings) window.AndroidBridge.openNotificationSettings();
-      else showSnackbar('Android 앱에서 OS 알림 접근 설정 화면이 열려요.');
+      else {
+        setM3Switch($('toggle-perm-notif'), true);
+        state.hasNotifPermission = true;
+        syncObPermStatusPill();
+        lucide.createIcons();
+        showSnackbar('웹 체험 모드에서는 알림 연동이 켜진 상태로 바로 체험할 수 있어요.');
+      }
     });
-    $('toggle-perm-notif').addEventListener('click', (e) => setM3Switch(e.currentTarget, e.currentTarget.getAttribute('aria-checked') !== 'true'));
+    $('toggle-perm-notif').addEventListener('click', (e) => {
+      const next = e.currentTarget.getAttribute('aria-checked') !== 'true';
+      setM3Switch(e.currentTarget, next);
+      if (!(window.AndroidBridge && window.AndroidBridge.isNotificationServiceEnabled)) {
+        state.hasNotifPermission = next;
+      }
+      syncObPermStatusPill();
+      lucide.createIcons();
+    });
     $('toggle-perm-cam').addEventListener('click', (e) => setM3Switch(e.currentTarget, e.currentTarget.getAttribute('aria-checked') !== 'true'));
 
     function syncObBudget(val) {
@@ -4590,6 +4613,10 @@
           if (!p.cleanedMerchantV1) {
             sanitizeStoredLegacyBankRecords();
             saveLocal();
+          }
+          if (typeof p.hasNotifPermission === 'boolean') {
+            state.hasNotifPermission = p.hasNotifPermission;
+            setM3Switch($('toggle-perm-notif'), state.hasNotifPermission);
           }
           if (p.onboardedWonLedgerV3) { state.onboarded = true; skipOnboarding = true; }
         }
