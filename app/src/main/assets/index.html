@@ -2263,6 +2263,7 @@
           onboardedWonLedgerV3: state.onboarded,
           cleanedSampleV3: true,
           cleanedMerchantV1: true,
+          cleanedMerchantV2: true,
           hasNotifPermission: state.hasNotifPermission,
           theme: state.theme,
           bgPreset: state.bgPreset,
@@ -2330,28 +2331,49 @@
 
     function sanitizeStoredLegacyBankRecords() {
       let changed = false;
-      const walletNames = ['카카오페이', '토스페이', '토스머니', '네이버페이', '당근페이', '페이코', '티머니'];
+      const walletNames = ['삼성월렛머니', '삼성월렛', '삼성페이머니', '카카오페이', '토스페이', '토스머니', '네이버페이', '당근페이', '페이코', '티머니'];
       state.transactions.forEach((tx) => {
         const raw = String(tx.merchant || '');
         const isBankTransferRaw = /(?:전자금융입금|전자금융출금|FBS출금|FBS입금|CMS출금|CMS입금|오픈뱅킹|펌뱅킹)/i.test(raw);
         const isTruncRecharge = /(?:네이버|카카오|토스|당근)페이충(?:\s|$)/.test(raw);
+        const isSamsungWalletRecharge = /삼성(?:월렛|페이)머니/.test(raw);
         const cleaned = cleanRawMerchantText(raw, tx.type);
         if (cleaned !== raw) {
           tx.merchant = cleaned;
           changed = true;
         }
-        if (tx.type !== 'transfer' && (isBankTransferRaw || isTruncRecharge)) {
-          const matchedWallet = walletNames.find((w) => cleaned.includes(w));
+        if (tx.type !== 'transfer' && (isBankTransferRaw || isTruncRecharge || isSamsungWalletRecharge)) {
+          const matchedWallet = walletNames.find((w) => cleaned.includes(w) || raw.includes(w));
           if (matchedWallet) {
+            const label = matchedWallet.startsWith('삼성') ? '삼성월렛머니' : matchedWallet;
             const isFromWalletToBank = /입금/.test(raw) || tx.type === 'income';
             tx.type = 'transfer';
-            tx.merchant = isFromWalletToBank ? `${matchedWallet} → 내 계좌` : `${matchedWallet} 충전`;
+            tx.merchant = isFromWalletToBank ? `${label} → 내 계좌` : `${label} 충전`;
             tx.category = '계좌이동·충전';
             if (!tx.memo) tx.memo = '예산 제외';
             changed = true;
           }
         }
       });
+      // 오늘 잘못 찍힌 제네릭 "결제했어요." 중복 지출 제거 및 중복 삼성월렛머니 충전 정리
+      const filtered = [];
+      state.transactions.forEach((tx) => {
+        const m = String(tx.merchant || '').trim();
+        if (tx.type === 'expense' && /^결제했어요\.?$/.test(m)) {
+          const hasSpecificSameAmt = state.transactions.some((o) =>
+            o !== tx && o.type === 'expense' && o.amount === tx.amount && o.monthKey === tx.monthKey && o.dayNum === tx.dayNum && !/^결제했어요\.?$|^카드 결제$/.test(String(o.merchant || '').trim())
+          );
+          if (hasSpecificSameAmt) { changed = true; return; }
+          tx.merchant = '카드 결제';
+          changed = true;
+        }
+        if (tx.type === 'transfer' && (m === '페이 충전' || m === '삼성월렛머니 충전')) {
+          const dupTrf = filtered.some((o) => o.type === 'transfer' && o.amount === tx.amount && o.monthKey === tx.monthKey && o.dayNum === tx.dayNum && (o.merchant === '삼성월렛머니 충전' || o.merchant === '페이 충전'));
+          if (dupTrf) { changed = true; return; }
+        }
+        filtered.push(tx);
+      });
+      if (filtered.length !== state.transactions.length) state.transactions = filtered;
       state.notifications.forEach((n) => {
         if (typeof n.body === 'string' && /(?:\d{2,6}-)+\*+/.test(n.body)) {
           n.body = cleanRawMerchantText(n.body, n.kind || 'expense');
@@ -2423,29 +2445,31 @@
       const notifTitle = pushTitle || defaultTitle;
       const notifBody = pushBody || defaultBody;
 
-      // 자동 출금↔입금 쌍 매칭 업그레이드: 기존 거래/알림을 중복 없이 1건의 '이체'로 승격
+      // 인플레이스 교체: (1) 출금↔입금 쌍 매칭 '이체' 승격, (2) 제네릭 선행 알림 → 실제 가맹점/카테고리 보강
       if (replaceEventId) {
         const existingTx = state.transactions.find((t) => t.nativeEventId && t.nativeEventId === replaceEventId);
         if (existingTx) {
-          existingTx.type = 'transfer';
+          existingTx.type = txType;
           existingTx.merchant = resolvedMerchant;
-          existingTx.category = '계좌이동·충전';
-          existingTx.memo = '예산 제외';
+          existingTx.category = txType === 'transfer' ? '계좌이동·충전' : resolvedCat;
+          if (txType === 'transfer') existingTx.memo = '예산 제외';
           const existingNotif = state.notifications.find((n) => n.nativeEventId && n.nativeEventId === replaceEventId);
           if (existingNotif) {
-            existingNotif.kind = 'transfer';
+            existingNotif.kind = txType;
             existingNotif.title = notifTitle;
             existingNotif.body = notifBody;
             existingNotif.date = timeLabel;
             existingNotif.unread = true;
           } else {
             state.notifications.unshift({
-              id: 'n-' + Date.now(), nativeEventId: replaceEventId, kind: 'transfer', unread: true,
+              id: 'n-' + Date.now(), nativeEventId: replaceEventId, kind: txType, unread: true,
               title: notifTitle, body: notifBody, date: timeLabel
             });
           }
           saveLocal(); renderAll();
-          showSnackbar(`${notifTitle} (${resolvedMerchant} · 예산 제외)`);
+          showSnackbar(txType === 'transfer'
+            ? `${notifTitle} (${resolvedMerchant} · 예산 제외)`
+            : `${notifTitle} (${resolvedMerchant} · ${resolvedCat})`);
           return;
         }
       }
@@ -4610,7 +4634,7 @@
             state.notifications = state.notifications.filter((n) => !LEGACY_SAMPLE_NOTIF_IDS.has(n.id));
             saveLocal();
           }
-          if (!p.cleanedMerchantV1) {
+          if (!p.cleanedMerchantV1 || !p.cleanedMerchantV2) {
             sanitizeStoredLegacyBankRecords();
             saveLocal();
           }

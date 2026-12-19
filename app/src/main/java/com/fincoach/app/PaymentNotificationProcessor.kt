@@ -44,6 +44,7 @@ class PaymentNotificationProcessor {
             "com.kbcard.cxh.appcard",
             "com.kbstar.kbbank",
             "com.kbstar.liivbank",
+            "com.kbstar.starpush",
             // 삼성
             "kr.co.samsungcard.mpocket",
             "com.samsung.android.spay",
@@ -77,6 +78,8 @@ class PaymentNotificationProcessor {
             "com.lotte.lpay",
             "com.ssg.serviceapp.android.egiftcertificate",
             "com.coupang.mobile",
+            "com.coupang.mobile.eats",
+            "com.towneers.www",
             // 문자(SMS) 및 메신저(알림톡 결제 문자 수신용)
             "com.kakao.talk",
             "com.samsung.android.messaging",
@@ -107,7 +110,8 @@ class PaymentNotificationProcessor {
         )
 
         private val IGNORE_KEYWORDS = listOf(
-            "예정", "인증번호", "본인인증", "승인취소", "결제취소", "취소",
+            "결제예정", "결제 예정", "출금예정", "출금 예정", "자동이체예정", "자동이체 예정", "납부예정", "납부 예정",
+            "인증번호", "본인인증", "승인취소", "결제취소", "취소",
             "거절", "한도초과", "잔액부족", "광고", "혜택", "이벤트", "쿠폰", "설문", "안내드립니다",
             "걸음", "만보기", "보상 받기", "보상받기", "캐시적립", "포인트적립",
             "정산 요청", "정산요청", "송금 요청", "송금요청"
@@ -118,7 +122,8 @@ class PaymentNotificationProcessor {
         )
 
         private val GENERIC_MERCHANT_KEYS = setOf(
-            "", "카드결제", "계좌입금", "내계좌이동", "페이충전", "체크카드", "신용카드", "체크", "신용"
+            "", "카드결제", "계좌입금", "내계좌이동", "페이충전", "체크카드", "신용카드", "체크", "신용",
+            "결제했어요", "결제완료", "삼성월렛", "삼성월렛머니", "삼성페이", "삼성페이머니"
         )
 
         private val RECHARGE_KEYWORDS = listOf(
@@ -134,6 +139,9 @@ class PaymentNotificationProcessor {
         )
 
         private val PAY_WALLET_TARGETS = listOf(
+            "삼성월렛머니" to "삼성월렛머니",
+            "삼성페이머니" to "삼성월렛머니",
+            "삼성월렛" to "삼성월렛머니",
             "카카오페이머니" to "카카오페이",
             "카카오페이" to "카카오페이",
             "토스페이" to "토스페이",
@@ -163,6 +171,7 @@ class PaymentNotificationProcessor {
         private val BANK_NAME_BY_PACKAGE = mapOf(
             "com.kbstar.kbbank" to "KB국민은행",
             "com.kbstar.liivbank" to "KB국민은행",
+            "com.kbstar.starpush" to "KB국민은행",
             "com.kbcard.cxh.appcard" to "KB Pay",
             "com.shinhan.sbanking" to "신한은행",
             "com.shcard.smartpay" to "신한카드",
@@ -188,6 +197,10 @@ class PaymentNotificationProcessor {
             RegexOption.IGNORE_CASE
         )
         private val PAY_BRAND_PREFIX_REGEX = Regex("""(?<=^|\s)(?:신한|국민|KB|삼성|현대|롯데|하나|우리|농협|NH|기업|IBK|토스|카카오|네이버|당근)페이(?=\s|$)""", RegexOption.IGNORE_CASE)
+        private val CONVERSATIONAL_TX_REGEX = Regex(
+            """(?:결제했어요|결제했습니다|결제되었어요|결제되었습니다|결제완료|사용했어요|사용했습니다|승인되었어요|승인되었습니다|출금되었어요|출금되었습니다|입금되었어요|입금되었습니다|이체했어요|이체되었어요|송금했어요|충전했어요|충전되었어요)[.!]*"""
+        )
+        private val BARE_COMMA_AMOUNT_REGEX = Regex("""(?<=\s)[1-9]\d{0,2}(?:,\d{3})+(?=\s|$)""")
     }
 
     private data class RecentRecord(
@@ -196,7 +209,7 @@ class PaymentNotificationProcessor {
         val packageName: String,
         val type: String,
         val amount: Int,
-        val normMerchant: String,
+        var normMerchant: String,
         val bankName: String,
         val isCardApproval: Boolean,
         val isCheckCardWithdrawal: Boolean,
@@ -371,18 +384,50 @@ class PaymentNotificationProcessor {
             )
         }
 
-        // 2) 동일 결제 / 동일 수입 크로스앱 중복 차단 (60초)
+        // 2-a) 제네릭 선행 알림 → 실제 가맹점 후행 알림 인플레이스 보강 (예: 삼성월렛 "8,000원 결제했어요." → "다이소 신월우성상가점")
+        if ((txType == "expense" || txType == "income") && !isGenericMerchant(normMerchant)) {
+            val genericPrev = recentRecords.lastOrNull { rec ->
+                rec.type == txType &&
+                    rec.amount == amount &&
+                    !rec.upgradedToTransfer &&
+                    abs(now - rec.timestamp) <= EXPENSE_DEDUP_WINDOW_MS &&
+                    isGenericMerchant(rec.normMerchant)
+            }
+            if (genericPrev != null) {
+                genericPrev.normMerchant = normMerchant
+                val enrichedCat = guessCategory(merchant, txType)
+                val (pushTitle, pushBody) = formatPushBanner(txType, merchant, amount, enrichedCat, installments, false)
+                return ProcessedEvent(
+                    eventId = genericPrev.eventId,
+                    notificationId = genericPrev.notificationId,
+                    type = txType,
+                    merchant = merchant,
+                    amount = amount,
+                    category = enrichedCat,
+                    installments = installments,
+                    timestamp = now,
+                    isRecharge = false,
+                    replaceEventId = genericPrev.eventId,
+                    pushTitle = pushTitle,
+                    pushBody = pushBody
+                )
+            }
+        }
+
+        // 2-b) 동일 결제 / 동일 수입 크로스앱·동일앱 중복 차단 (60초)
         val duplicateSameType = recentRecords.any { rec ->
             if (rec.type != txType || rec.amount != amount) return@any false
             val delta = abs(now - rec.timestamp)
             if (delta > EXPENSE_DEDUP_WINDOW_MS) return@any false
             val samePkg = rec.packageName == raw.packageName
             val merchantMatches = merchantsMatch(normMerchant, rec.normMerchant)
+            val incomingGeneric = isGenericMerchant(normMerchant)
+            val prevGeneric = isGenericMerchant(rec.normMerchant)
             if (samePkg) {
-                merchantMatches
+                merchantMatches || incomingGeneric
             } else if (txType == "expense") {
-                val eitherGeneric = isGenericMerchant(normMerchant) || isGenericMerchant(rec.normMerchant)
-                merchantMatches || (
+                val eitherGeneric = incomingGeneric || prevGeneric
+                merchantMatches || (incomingGeneric && !prevGeneric) || (
                     eitherGeneric && (
                         (isCheckCardWithdrawal && rec.isCardApproval) ||
                             (rec.isCheckCardWithdrawal && isCardApproval) ||
@@ -391,7 +436,7 @@ class PaymentNotificationProcessor {
                         )
                     )
             } else {
-                merchantMatches || (rec.upgradedToTransfer && rec.isBankTransferLike && isBankTransferLike)
+                merchantMatches || incomingGeneric || (rec.upgradedToTransfer && rec.isBankTransferLike && isBankTransferLike)
             }
         }
         if (duplicateSameType) return null
@@ -610,13 +655,15 @@ class PaymentNotificationProcessor {
             .replace(Regex("""(?:체크|신용)?\s*\d{4}(?=\s|$)"""), " ")
             .replace(Regex("""[가-힣]\*[가-힣]?님?"""), " ")
             .replace(BANK_TX_JARGON_REGEX, " ")
-            .replace(Regex("""(?:신한|국민|KB|삼성|현대|롯데|하나|우리|농협|NH|기업|IBK|토스|카카오|네이버|케이뱅크)(?:카드|체크|뱅크|은행|캐피탈|저축은행)"""), " ")
-            .replace(Regex("""(?<=^|\s)(?:KB|NH|IBK|신한|국민|삼성|현대|롯데|하나|우리|농협|기업|토스)(?=\s|$)"""), " ")
+            .replace(CONVERSATIONAL_TX_REGEX, " ")
+            .replace(Regex("""(?:신한|국민|KB|삼성|현대|롯데|하나|우리|농협|NH|기업|IBK|토스|카카오|네이버|케이뱅크)(?:카드|체크|뱅크|은행|캐피탈|저축은행|월렛머니|월렛)"""), " ")
+            .replace(Regex("""(?<=^|\s)(?:KB|NH|IBK|신한|국민|삼성|현대|롯데|하나|우리|농협|기업|토스|월렛)(?=\s|$)"""), " ")
             .replace(Regex("""(?<=^|\s)(?:승인|결제|출금|입금|사용|완료|일시불|할부|송금|이체)(?=\s|$)"""), " ")
+            .replace(BARE_COMMA_AMOUNT_REGEX, " ")
             .replace(TRUNCATED_NUM_REGEX, " ")
             .replace(Regex("""(네이버|카카오|토스|당근)페이충(?=\s|$)"""), "$1페이 충전")
             .replace(Regex("""\s+"""), " ")
-            .trim(' ', '-', '/', ':', '|', '·')
+            .trim(' ', '-', '/', ':', '|', '·', '.', '!')
         val withoutPayPrefix = base
             .replace(PAY_BRAND_PREFIX_REGEX, " ")
             .replace(Regex("""\s+"""), " ")
@@ -650,6 +697,7 @@ class PaymentNotificationProcessor {
 
     private fun detectPayWalletTarget(body: String, title: String, packageName: String, isOutgoingP2P: Boolean): String? {
         val ownPayAppWallet = when (packageName) {
+            "com.samsung.android.spay", "com.samsung.android.samsungpay.gear" -> "삼성월렛머니"
             "com.kakaopay.app", "com.kakao.talk" -> "카카오페이"
             "viva.republica.toss" -> "토스페이"
             "com.naverfin.payapp", "com.nhn.android.search" -> "네이버페이"
@@ -673,6 +721,7 @@ class PaymentNotificationProcessor {
 
     private fun inferPayNameFromPackage(packageName: String): String {
         return when (packageName) {
+            "com.samsung.android.spay", "com.samsung.android.samsungpay.gear" -> "삼성월렛머니"
             "com.kakaopay.app", "com.kakao.talk" -> "카카오페이"
             "viva.republica.toss" -> "토스페이"
             "com.naverfin.payapp", "com.nhn.android.search" -> "네이버페이"
@@ -718,7 +767,7 @@ class PaymentNotificationProcessor {
             merchant.contains("스타벅스") || merchant.contains("투썸") || merchant.contains("메가") || merchant.contains("이디야") || merchant.contains("카페") || merchant.contains("커피") -> "카페·간식"
             merchant.contains("배달") || merchant.contains("요기요") || merchant.contains("쿠팡이츠") -> "배달·야식"
             merchant.contains("택시") || merchant.contains("카카오T") || merchant.contains("코레일") || merchant.contains("교통") || merchant.contains("주유") -> "교통·택시"
-            merchant.contains("넷플릭스") || merchant.contains("유튜브") || merchant.contains("통신") || merchant.contains("SKT") || merchant.contains("KT") || merchant.contains("LGU") -> "구독·고정비"
+            merchant.contains("넷플릭스") || merchant.contains("유튜브") || merchant.contains("통신") || merchant.contains("SKT") || merchant.contains("KT") || merchant.contains("LGU") || merchant.contains("쿠팡와우") || merchant.contains("월회비") || merchant.contains("멤버십") -> "구독·고정비"
             merchant.contains("올리브영") || merchant.contains("다이소") || merchant.contains("쿠팡") || merchant.contains("마트") || merchant.contains("이마트") || merchant.contains("GS25") || merchant.contains("CU") -> "생활용품"
             merchant.contains("약국") || merchant.contains("병원") || merchant.contains("의원") -> "의료·건강"
             else -> "식비"
