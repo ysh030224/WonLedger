@@ -4627,6 +4627,11 @@
           if (Array.isArray(p.chatNotes)) state.chatNotes = p.chatNotes;
           if (Array.isArray(p.chatSessions) && p.chatSessions.length) state.chatSessions = p.chatSessions;
           if (p.activeSessionId) state.activeSessionId = p.activeSessionId;
+          if (typeof p.hasNotifPermission === 'boolean') {
+            state.hasNotifPermission = p.hasNotifPermission;
+            setM3Switch($('toggle-perm-notif'), state.hasNotifPermission);
+          }
+          if (p.onboardedWonLedgerV3) { state.onboarded = true; skipOnboarding = true; }
           if (!p.cleanedSampleV3) {
             state.transactions = state.transactions.filter((t) => !LEGACY_SAMPLE_TX_IDS.has(t.id));
             state.upcomingSubs = state.upcomingSubs.filter((u) => !LEGACY_SAMPLE_SUB_IDS.has(u.id));
@@ -4638,11 +4643,6 @@
             sanitizeStoredLegacyBankRecords();
             saveLocal();
           }
-          if (typeof p.hasNotifPermission === 'boolean') {
-            state.hasNotifPermission = p.hasNotifPermission;
-            setM3Switch($('toggle-perm-notif'), state.hasNotifPermission);
-          }
-          if (p.onboardedWonLedgerV3) { state.onboarded = true; skipOnboarding = true; }
         }
       } catch (e) {}
 
